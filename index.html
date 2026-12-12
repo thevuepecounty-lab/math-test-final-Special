@@ -4,18 +4,42 @@ const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>({'
 const STORAGE='final-test-58-v1';let graded=false,showKey=false,overrides={};
 const unitMap={1:['°C'],2:['°C'],3:['°F'],7:['kg'],8:['inches'],9:['kg'],10:['mm'],11:['mL'],12:['mL'],13:['tsp'],16:['mL'],17:['mL'],18:['mL'],19:['tablets'],20:['tablets'],21:['tablets'],22:['tablets'],23:['capsules'],24:['mL','mg'],25:['mL'],26:['mL'],27:['mL'],28:['mL'],29:['mL'],30:['mL'],31:['mL','mL syringe'],32:['mL','mL syringe'],33:['mL','mL syringe'],34:['mL','units','mL syringe'],35:['mL'],36:['units','units'],37:['mL'],38:['mg','mL'],39:['mL','concentration','mL','doses'],40:['concentration','mL'],41:['mL','doses','mg'],42:['gtt/min'],43:['gtt/min'],44:['gtt/min'],45:['gtt/min'],46:['gtt/min'],47:['gtt/min'],48:['mL/h'],49:['mL/h'],50:['mL/h'],51:['mL/h'],52:['mL/h'],53:['mL/h'],54:['mL'],55:['kg','mg/day','Yes or No','tablets'],56:['kg','mg/dose','mg/dose','Explanation'],57:['kg','mg','mL'],58:['kg','mg/dose','mg/dose','Yes or No','Action']};
 const norm=s=>String(s).toLowerCase().replace(/\s+/g,'').replace(/,/g,'');
+function cleanNumberText(s){
+ s=String(s).trim().toLowerCase().replace(/\u2212/g,'-').replace(/\u00bd/g,' 1/2').replace(/[\u00a0\u202f]/g,' ');
+ // A comma followed by exactly three digits is a thousands separator; otherwise a single comma is decimal.
+ if(!s.includes('.')&&/^\s*[+-]?\d+,\d{1,2}(?:\D|$)/.test(s))s=s.replace(',','.');
+ return s.replace(/,/g,'');
+}
 function numeric(s,unit){
- s=String(s).trim().toLowerCase().replace(/[ ,]/g,'');
+ s=cleanNumberText(s).replace(/\bmillilit(?:er|re)s?\b/g,'ml').replace(/\bkilograms?\b/g,'kg').replace(/\bmilligrams?\b/g,'mg').replace(/\bdegrees?\s*/g,'').replace(/\b(?:hours?|hrs?)\b/g,'h').replace(/\b(?:minutes?|mins?)\b/g,'min').replace(/\bper\b/g,'/').replace(/ml\(s\)/g,'ml');
+ s=s.replace(/^(\d+)\s+(\d+)\s*\/\s*(\d+)/,(_,whole,num,den)=>String(Number(whole)+Number(num)/Number(den))).replace(/\s+/g,'').replace(/[.;]$/,'');
  const suffixes={'°C':['°c','c'],'°F':['°f','f'],kg:['kg'],inches:['inches','inch','in'],mm:['mm'],mL:['ml'],tsp:['tsp'],tablets:['tablets','tablet','tab','tabs','tablet(s)'],capsules:['capsules','capsule','cap','capsule(s)'],units:['units','unit'],mg:['mg'],'mg/day':['mg/day','mg'],'mg/dose':['mg/dose','mg'],'mL syringe':['mlsyringe','ml'],'gtt/min':['gtt/min','gtts/min','drops/min','gtt/minute'],'mL/h':['ml/h','ml/hr','ml/hour'],doses:['doses','dose','dose(s)']};
  for(const x of suffixes[unit]||[])if(s.endsWith(x)){s=s.slice(0,-x.length);break;}
  if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:\/\d+(?:\.\d+)?)?$/.test(s))return NaN;
  const t=s.split('/').map(Number);return t.length===2?t[0]/t[1]:t[0];
 }
+function concentration(s){
+ s=cleanNumberText(s).replace(/\bper\b/g,'/').replace(/\s+/g,'').replace(/[.;]$/,'');
+ const m=s.match(/^(\d+(?:\.\d+)?)(mg|g|mcg)\/(\d+(?:\.\d+)?)?ml$/);
+ return m?Number(m[1])*({mg:1,g:1000,mcg:0.001}[m[2]])/Number(m[3]||1):NaN;
+}
+function unsafeAnswer(value){
+ const t=String(value).toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9.' ]/g,' ').replace(/\s+/g,' ').trim();
+ // Both unsafe orders in this test exceed the maximum. Reject the opposite explanation and explicit contradictions.
+ if(/\b(?:too low|too small|under ?dose|below|not too high|not high|not unsafe|not excessive|within|safe to give|safe to administer)\b/.test(t)||/^yes\b/.test(t))return false;
+ return /\b(?:too (?:high|much|large)|high|higher|excessive|exceeds?|exceeding|overdose|over dose|above|over (?:the )?(?:max|maximum|limit)|unsafe|not safe|isn't safe|no|hold|withhold|don't give|do not give|don't administer|do not administer)\b/.test(t)||/\b(?:call|contact|notify|clarify|check with|consult)\b.*\b(?:doctor|physician|prescriber|provider|order)\b/.test(t);
+}
 function check(q,i,value){
  const a=q.answers[i];if(!String(value).trim())return false;
  if(typeof a==='number'){let v=numeric(value,(unitMap[q.n]||[])[i]);return Math.abs(v-a)<1e-8||(q.n===58&&i===2&&Math.abs(v-341.25)<1e-8);}
- if(a==='@orapred'){const t=String(value).toLowerCase();return /\b(no|not|hold|withhold|unsafe)\b/.test(t)&&/80|90|40|exceed|maximum|too high|overdose/.test(t);}
- if(a==='@ceftriaxone'){const t=String(value).toLowerCase();return /hold|withhold|do not|don't|not administer/.test(t)&&/contact|notify|consult|clarif|call/.test(t)&&/physician|prescriber|provider|doctor|order/.test(t);}
+ if(a==='@orapred'||a==='@ceftriaxone'||(q.n===58&&i===3))return unsafeAnswer(value);
+ if(q.n===55&&i===2)return /^(?:yes(?:[, ]+it is safe)?|y|safe|it is safe|the order is safe|within (?:the )?(?:safe )?(?:range|limit))\s*[.!]?$/i.test(String(value).trim());
+ if((unitMap[q.n]||[])[i]==='concentration'){
+  const v=concentration(value),target=q.n===39?1000/2.6:250;
+  return Number.isFinite(v)&&Math.abs(v-target)<=target*0.00005;
+ }
+ if(q.n===4||q.n===6)return norm(value).replace(/(?:hours?|hrs?|h)\.?$/,'')===String(q.n===4?'2359':'2229')||norm(value).replace(/(?:hours?|hrs?|h)\.?$/,'')===(q.n===4?'23:59':'22:29');
+ if(q.n===5)return /^(?:0?6:45|0?645)am$/.test(norm(value).replace(/\./g,''));
  return a.split('|').some(x=>norm(x)===norm(value));
 }
 function answerText(a){return a==='@orapred'?'No. 45 mg twice daily = 90 mg/day, exceeding the 80 mg/day maximum (40 mg/dose).':a==='@ceftriaxone'?'Hold the dose and contact the prescriber to clarify/correct the order.':String(a).split('|')[0];}
@@ -26,10 +50,10 @@ $('#questions').innerHTML=questions.map(q=>{
  return `<article id="q${q.n}"><h2>Question ${q.n} (${q.points} ${q.points===1?'point':'points'})</h2><div class="prompt">${prompt}</div>${fields}<div class="feedback hidden" id="feedback${q.n}"></div><div class="key hidden" id="key${q.n}"><strong>Inferred answer key</strong><ol>${q.answers.map((a,i)=>'<li>'+esc(answerText(a))+' '+esc((unitMap[q.n]||[])[i]||'')+'</li>').join('')}</ol><p>${esc(q.explain)}</p></div></article>`;
 }).join('');
 function value(q,i){const name=`q${q.n}_${i}`;return q.choices?document.querySelector(`input[name="${name}"]:checked`)?.value||'':document.getElementById(name).value;}
-function effective(q,i){let id=`${q.n}_${i}`;return Object.hasOwn(overrides,id)?overrides[id]:check(q,i,value(q,i));}
+function effective(q,i){let entry=overrides[`${q.n}_${i}`];return entry&&typeof entry==='object'&&entry.value===value(q,i)?entry.awarded:check(q,i,value(q,i));}
 function calculate(){let earned=0,correct=0;for(const q of questions){let c=q.answers.filter((a,i)=>effective(q,i)).length;earned+=c*q.points/q.answers.length;if(c===q.answers.length)correct++;}return {earned,total:questions.reduce((s,q)=>s+q.points,0),correct};}
 function fmt(n){return Number(n.toFixed(4)).toString();}
-function grade(focus=true){if(!graded)showKey=true;graded=true;for(const q of questions){let c=0;const f=$('#feedback'+q.n);f.classList.remove('hidden');f.innerHTML=q.answers.map((a,i)=>{const ok=effective(q,i);if(ok)c++;return `<div class="${ok?'correct':'incorrect'}">${q.answers.length>1?'Blank '+(i+1)+': ':''}${ok?'Correct':'Incorrect / unanswered'} — ${fmt(ok?q.points/q.answers.length:0)} / ${fmt(q.points/q.answers.length)} point(s)</div><label class="override"><input type="checkbox" data-override="${q.n}_${i}" ${ok?'checked':''}> Award this blank’s point share after review${String(a).startsWith('@')?' (written-response check is provisional)':''}</label>`;}).join('');$('#q'+q.n).classList.toggle('missed',c<q.answers.length);}
+function grade(focus=true){if(!graded)showKey=true;graded=true;for(const q of questions){let c=0;const f=$('#feedback'+q.n);f.classList.remove('hidden');f.innerHTML=q.answers.map((a,i)=>{const entered=value(q,i),ok=effective(q,i);if(ok)c++;const status=ok?'Correct':!entered.trim()?'Unanswered':typeof a==='number'&&!Number.isFinite(numeric(entered,(unitMap[q.n]||[])[i]))?'Answer entered — format not recognized':'Incorrect';return `<div class="${ok?'correct':'incorrect'}">${q.answers.length>1?'Blank '+(i+1)+': ':''}${status} — ${fmt(ok?q.points/q.answers.length:0)} / ${fmt(q.points/q.answers.length)} point(s)${!ok&&entered.trim()?'<div class="small">Your answer: '+esc(entered)+'</div>':''}</div><label class="override"><input type="checkbox" data-override="${q.n}_${i}" ${ok?'checked':''}> Award this blank’s point share after review${String(a).startsWith('@')?' (written-response check is provisional)':''}</label>`;}).join('');$('#q'+q.n).classList.toggle('missed',c<q.answers.length);}
  const r=calculate();$('#results').classList.remove('hidden');$('#score').textContent=`${fmt(r.earned)} / ${r.total} points (${(r.earned/r.total*100).toFixed(1)}%)`;$('#resultdetail').textContent=`${r.correct} of 58 questions fully correct. Partial credit is included. Review the inferred key and use the blank-level checkboxes to correct a marking mismatch.`;keys();save();if(focus)$('#results').focus();}
 function keys(){for(const q of questions)$('#key'+q.n).classList.toggle('hidden',!showKey);$('#keytoggle').textContent=showKey?'Hide answer key':'Show answer key';}
 function progress(){let n=0,blanks=0;for(const q of questions){if(q.answers.every((a,i)=>value(q,i).trim()))n++;blanks+=q.answers.filter((a,i)=>value(q,i).trim()).length;}$('#progress').textContent=`${n} / 58 questions completed · ${blanks} / ${questions.reduce((s,q)=>s+q.answers.length,0)} answer fields filled`;}
@@ -37,7 +61,7 @@ function save(){try{let v={};questions.forEach(q=>q.answers.forEach((a,i)=>v[`q$
 try{let old=JSON.parse(localStorage.getItem(STORAGE)||'null');if(old){overrides=old.overrides||{};questions.forEach(q=>q.answers.forEach((a,i)=>{let name=`q${q.n}_${i}`,v=old.v[name]||'';if(q.choices){let el=[...document.querySelectorAll(`input[name="${name}"]`)].find(x=>x.value===v);if(el)el.checked=true;}else document.getElementById(name).value=v;}));}}catch{}
 $('#test').addEventListener('submit',e=>{e.preventDefault();grade();});$('#grade').onclick=()=>grade();
 $('#test').addEventListener('input',e=>{if(e.target.dataset.override)return;const m=e.target.name.match(/^q(\d+)_(\d+)$/);if(m)delete overrides[m[1]+'_'+m[2]];progress();save();if(graded)grade(false);});
-$('#test').addEventListener('change',e=>{if(e.target.dataset.override){overrides[e.target.dataset.override]=e.target.checked;grade(false);}});
+$('#test').addEventListener('change',e=>{if(e.target.dataset.override){const id=e.target.dataset.override,[n,i]=id.split('_').map(Number);overrides[id]={awarded:e.target.checked,value:value(questions[n-1],i)};grade(false);}else if(e.target.matches('input[type=text],textarea,input[type=radio]')){progress();save();if(graded)grade(false);}});
 $('#keytoggle').onclick=()=>{showKey=!showKey;keys();};
 $('#print').onclick=()=>window.print();$('#reset').onclick=()=>{if(!confirm('Clear all answers and review adjustments?'))return;$('#test').reset();overrides={};graded=false;showKey=false;$('#results').classList.add('hidden');document.querySelectorAll('.feedback').forEach(x=>x.classList.add('hidden'));document.querySelectorAll('.missed').forEach(x=>x.classList.remove('missed'));$('#missed').checked=false;document.body.classList.remove('only-missed');keys();progress();save();};
 $('#jump').onchange=e=>document.getElementById(e.target.value).scrollIntoView();$('#missed').onchange=e=>{if(e.target.checked&&!graded)grade(false);document.body.classList.toggle('only-missed',e.target.checked);};
